@@ -900,8 +900,8 @@ function settingsOf(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
  * @param cmd (Command): the command being run.
  * @return (GraphSettings): the settings to connect with.
  */
-function connectSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
-  const settings = checkedSettings.get(cmd) ?? checkSettings(settingsOf(cmd));
+function connectSettings(cmd: { optsWithGlobals(): GlobalOptions }, resolved?: GraphSettings): GraphSettings {
+  const settings = resolved ?? checkedSettings.get(cmd) ?? checkSettings(settingsOf(cmd));
   const ignored = ignoredSettings(settings);
   const flags = cmd.optsWithGlobals();
   for (const key of ignored) {
@@ -1727,21 +1727,23 @@ async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory:
 }
 
 function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
-  const settings = connectSettings(cmd);
+  const raw = settingsOf(cmd);
   if (
-    settings.store !== null ||
-    settings.uri !== null ||
-    settings.start_local !== null ||
+    raw.store !== null ||
+    raw.uri !== null ||
+    raw.start_local !== null ||
     nodeHoldsData() ||
-    legacyFile(settings) !== null ||
+    legacyFile(raw) !== null ||
     canStartNode()
   )
-    return settings;
+    return connectSettings(cmd);
   const path = defaultStorePath("sqlite");
-  process.stderr.write(
-    `note: no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}\n`,
+  note(
+    cmd,
+    `no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}; ` +
+      "later commands in this project will reuse this graph",
   );
-  return { ...settings, store: "sqlite" };
+  return connectSettings(cmd, checkSettings({ ...raw, store: "sqlite" }));
 }
 
 const ANALYZE_KEYS = [

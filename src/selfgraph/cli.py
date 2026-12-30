@@ -3948,20 +3948,6 @@ async def _run_with_diagnostics(args: argparse.Namespace, settings: GraphSetting
     """
     with _diagnostics(args):
         if (
-            args.func is _sync
-            and settings.store is None
-            and settings.uri is None
-            and settings.start_local is None
-            and not _node_holds_data()
-            and _legacy_file(settings) is None
-            and not _can_start_node()
-        ):
-            sqlite_path = _default_store_path("sqlite")
-            settings = dataclasses.replace(settings, store="sqlite")
-            write_note(
-                f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at {sqlite_path!r}"
-            )
-        if (
             args.command in (*_UNCHECKED, "version", "completion", "check-citations")
             or args.func in (_schema_from_tables, _schema_codegen)
             or (args.func is _readiness and absent_store(settings) is not None)
@@ -4131,6 +4117,22 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     args.color = color_on(args.color, os.environ, sys.stdout.isatty())
     flags = {key: getattr(args, key, None) for key in SETTING_KEYS}
     settings = settings_from_env(**flags)
+    if (
+        args.func is _sync
+        and settings.store is None
+        and settings.uri is None
+        and settings.start_local is None
+        and not _node_holds_data()
+        and _legacy_file(settings) is None
+        and not _can_start_node()
+    ):
+        sqlite_path = _default_store_path("sqlite")
+        settings = dataclasses.replace(settings, store="sqlite")
+        if not args.quiet:
+            write_note(
+                f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at {sqlite_path!r}; "
+                "later commands in this project will reuse this graph"
+            )
     args.settings, args.only_namespace = settings, flags["namespace"] or os.environ.get("SELFGRAPH_NAMESPACE")
     args.store = resolved_kind(settings)
     remote = args.command == "install" and args.url is not None

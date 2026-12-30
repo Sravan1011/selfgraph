@@ -17,6 +17,91 @@ const ROOT_OR_WINDOWS = process.getuid?.() === 0 || process.platform === "win32"
 
 beforeAll(buildCli);
 
+it("uses SQLite for a first sync without a launcher and reuses the graph on later commands", () => {
+  const project = join(dir, "first-sync-no-launcher");
+  const home = join(project, "home");
+  const bin = join(project, "bin");
+  const folder = join(project, "notes");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");
+  const options = {
+    cwd: project,
+    env: {
+      HOME: home,
+      PATH: bin,
+      SELFGRAPH_STORE: undefined,
+      SELFGRAPH_URI: undefined,
+      SELFGRAPH_START_LOCAL: undefined,
+    },
+  };
+
+  const first = runCli(["sync", folder], options);
+  expect(first.code).toBe(0);
+  expect(first.err).toContain("this sync uses the SQLite store at");
+  expect(first.err).toContain("later commands in this project will reuse this graph");
+  expect(first.out).toMatchObject({ sources: [{ status: "added" }] });
+
+  const second = runCli(["sync", folder], options);
+  expect(second.code).toBe(0);
+  expect(second.out).toMatchObject({ sources: [{ status: "unchanged" }] });
+  const retrieved = runCli(["retrieve", "Postgres", "--context-only"], options);
+  expect(retrieved.code).toBe(0);
+  expect(retrieved.out).toContain("The billing service moved to Postgres in May.");
+});
+
+it("keeps the HydraDB path when a local launcher is available", () => {
+  const project = join(dir, "first-sync-with-launcher");
+  const home = join(project, "home");
+  const bin = join(project, "bin");
+  const folder = join(project, "notes");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");
+  writeFileSync(join(bin, "docker"), "#!/bin/sh\nexit 1\n");
+  chmodSync(join(bin, "docker"), 0o755);
+
+  const result = runCli(["sync", folder], {
+    cwd: project,
+    env: {
+      HOME: home,
+      PATH: bin,
+      SELFGRAPH_STORE: undefined,
+      SELFGRAPH_URI: undefined,
+      SELFGRAPH_START_LOCAL: undefined,
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.err).not.toContain("this sync uses the SQLite store");
+  expect(result.err).toContain("store_not_started");
+});
+
+it("respects an explicit store and --no-start-local", () => {
+  const project = join(dir, "first-sync-explicit-hydradb");
+  const home = join(project, "home");
+  const bin = join(project, "bin");
+  const folder = join(project, "notes");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");
+  const result = runCli(["--store", "hydradb", "--no-start-local", "sync", folder], {
+    cwd: project,
+    env: {
+      HOME: home,
+      PATH: bin,
+      SELFGRAPH_STORE: undefined,
+      SELFGRAPH_URI: undefined,
+      SELFGRAPH_START_LOCAL: undefined,
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(result.err).not.toContain("this sync uses the SQLite store");
+  expect(result.err).toContain("start_local is off");
+});
+
 it("prints a warning many files gave once, with the file count, and so does each watch pass", async () => {
   const folder = join(dir, "warn-once");
   mkdirSync(folder);

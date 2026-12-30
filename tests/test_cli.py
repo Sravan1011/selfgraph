@@ -86,6 +86,91 @@ def test_commands_that_found_or_did_nothing_say_so_on_stderr_and_quiet_hides_it(
         assert "note: " not in notes(g, *argv)
 
 
+def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+
+    from selfgraph.models import SyncedSource, SyncResult
+
+    sync_count = 0
+
+    async def sync_without_llm(graph, args, folder, scan, changed):
+        nonlocal sync_count
+        sync_count += 1
+        await graph.insert.facts({"entities": [{"id": "company:billing", "name": "Billing", "type": "Company"}]})
+        status = "added" if sync_count == 1 else "unchanged"
+        return SyncResult(sources=[SyncedSource(source_id="billing.md", status=status)])
+
+    monkeypatch.setattr(cli_module, "_sync_files", sync_without_llm)
+
+    assert main(["sync", "notes"]) == 0
+    captured = capsys.readouterr()
+    first = json.loads(captured.out)
+    note = captured.err
+    assert first["sources"][0]["status"] == "added"
+    assert "this sync uses the SQLite store at" in note
+    assert "later commands in this project will reuse this graph" in note
+
+    assert main(["sync", "notes"]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["sources"][0]["status"] == "unchanged"
+    assert main(["retrieve", "billing", "--context-only"]) == 0
+    assert "company:billing" in capsys.readouterr().out
+
+
+def test_sync_does_not_fall_back_when_a_node_launcher_is_available(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\nexit 1\n")
+    docker.chmod(0o755)
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+
+    assert main(["sync", "notes"]) == 1
+    err = capsys.readouterr().err
+    assert "this sync uses the SQLite store" not in err
+    assert "store_not_started" in err
+
+
+def test_sync_respects_an_explicit_store_and_start_local_choice(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+
+    assert main(["--store", "hydradb", "--no-start-local", "sync", "notes"]) == 1
+    err = capsys.readouterr().err
+    assert "this sync uses the SQLite store" not in err
+    assert "start_local is off" in err
+
+
 def test_insert_facts_then_read(capsys, tmp_path):
     g = new_graph()
     path = json_file(
