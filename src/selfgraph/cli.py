@@ -4117,6 +4117,10 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     args.color = color_on(args.color, os.environ, sys.stdout.isatty())
     flags = {key: getattr(args, key, None) for key in SETTING_KEYS}
     settings = settings_from_env(**flags)
+    if args.func is _sync and not Path(args.directory).is_dir():
+        exc = ValidationError(f"{args.directory!r} is not a directory", field="directory")
+        print(error_text(exc, _command_path(parser, args), colored), file=sys.stderr)
+        return 2 if _is_usage_error(exc) else 1
     if (
         args.func is _sync
         and settings.store is None

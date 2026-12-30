@@ -1734,7 +1734,8 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings 
     raw.start_local !== null ||
     nodeHoldsData() ||
     legacyFile(raw) !== null ||
-    canStartNode()
+    canStartNode() ||
+    !canOpenSqlite()
   )
     return connectSettings(cmd);
   const path = defaultStorePath("sqlite");
@@ -1744,6 +1745,16 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings 
       "later commands in this project will reuse this graph",
   );
   return connectSettings(cmd, checkSettings({ ...raw, store: "sqlite" }));
+}
+
+function canOpenSqlite(): boolean {
+  try {
+    const probe = new SQLiteStore(":memory:");
+    void probe.close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const ANALYZE_KEYS = [

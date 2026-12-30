@@ -1,4 +1,13 @@
-import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { beforeAll, expect, it, vi } from "vitest";
@@ -19,6 +28,7 @@ beforeAll(buildCli);
 
 it("uses SQLite for a first sync without a launcher and reuses the graph on later commands", () => {
   const project = join(dir, "first-sync-no-launcher");
+  rmSync(project, { recursive: true, force: true });
   const home = join(project, "home");
   const bin = join(project, "bin");
   const folder = join(project, "notes");
@@ -42,14 +52,73 @@ it("uses SQLite for a first sync without a launcher and reuses the graph on late
   expect(first.err).toContain("this sync uses the SQLite store at");
   expect(first.err).toContain("later commands in this project will reuse this graph");
   expect(first.out).toMatchObject({ sources: [{ status: "added" }] });
+  const sqlitePath = /SQLite store at '([^']+)'/.exec(first.err)?.[1];
+  expect(sqlitePath).toBeDefined();
+  expect(existsSync(sqlitePath!)).toBe(true);
 
   const second = runCli(["sync", folder], options);
   expect(second.code).toBe(0);
-  expect(second.out).toMatchObject({ sources: [{ status: "unchanged" }] });
+  expect(second.out).toMatchObject({ sources: [], counts: { unchanged: 1 } });
   const retrieved = runCli(["retrieve", "Postgres", "--context-only"], options);
   expect(retrieved.code).toBe(0);
   expect(retrieved.out).toContain("The billing service moved to Postgres in May.");
 });
+
+it("does not create SQLite when the sync folder is missing", () => {
+  const project = join(dir, "first-sync-missing-folder");
+  const home = join(project, "home");
+  const bin = join(project, "bin");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  const options = {
+    cwd: project,
+    env: {
+      HOME: home,
+      PATH: bin,
+      SELFGRAPH_STORE: undefined,
+      SELFGRAPH_URI: undefined,
+      SELFGRAPH_START_LOCAL: undefined,
+    },
+  };
+  const result = runCli(["sync", join(project, "notes")], options);
+
+  expect(result.code).toBe(2);
+  expect(result.err).not.toContain("this sync uses the SQLite store");
+  const stores = join(home, ".selfgraph", "projects");
+  expect(existsSync(stores) ? readdirSync(stores) : []).toEqual([]);
+});
+
+const [nodeMajor = 0, nodeMinor = 0] = process.versions.node.split(".").map(Number);
+it.skipIf(nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 13))(
+  "keeps the store_not_started error when node:sqlite is unavailable",
+  () => {
+    const project = join(dir, "first-sync-no-node-sqlite");
+    const home = join(project, "home");
+    const bin = join(project, "bin");
+    const folder = join(project, "notes");
+    mkdirSync(home, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");
+    const result = runCli(["sync", folder], {
+      cwd: project,
+      env: {
+        HOME: home,
+        PATH: bin,
+        SELFGRAPH_STORE: undefined,
+        SELFGRAPH_URI: undefined,
+        SELFGRAPH_START_LOCAL: undefined,
+      },
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err).not.toContain("this sync uses the SQLite store");
+    expect(result.err).toContain("store_not_started");
+    const stores = join(home, ".selfgraph", "projects");
+    const files = existsSync(stores) ? readdirSync(stores) : [];
+    expect(files.filter((file) => file.endsWith(".sqlite"))).toEqual([]);
+  },
+);
 
 it("keeps the HydraDB path when a local launcher is available", () => {
   const project = join(dir, "first-sync-with-launcher");
