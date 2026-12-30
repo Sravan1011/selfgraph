@@ -89,10 +89,9 @@ def test_commands_that_found_or_did_nothing_say_so_on_stderr_and_quiet_hides_it(
 def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(capsys, monkeypatch, tmp_path):
     project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
     notes = project / "notes"
-    notes.mkdir(parents=True)
+    project.mkdir()
     home.mkdir()
     bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
     monkeypatch.chdir(project)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(bin_dir))
@@ -100,6 +99,12 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
     sqlite_path = pathlib.Path(cli_module._default_store_path("sqlite"))
+
+    assert main(["sync", "notes"]) == 2
+    assert "is not a directory" in capsys.readouterr().err
+    assert not sqlite_path.exists()
+    notes.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
 
     assert main(["sync", "notes"]) == 0
     captured = capsys.readouterr()
@@ -116,37 +121,20 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert main(["retrieve", "billing", "--context-only"]) == 0
     assert "The billing service moved to Postgres in May." in capsys.readouterr().out
 
-
-def test_sync_with_a_missing_folder_does_not_create_the_sqlite_store(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    project.mkdir()
-    home.mkdir()
-    bin_dir.mkdir()
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
-    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
-        monkeypatch.delenv(name, raising=False)
-    sqlite_path = pathlib.Path(cli_module._default_store_path("sqlite"))
-
-    assert main(["sync", "notes"]) == 2
-    assert "is not a directory" in capsys.readouterr().err
-    assert not sqlite_path.exists()
-
-
-def test_sync_does_not_fall_back_when_a_node_launcher_is_available(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    notes = project / "notes"
-    notes.mkdir(parents=True)
-    home.mkdir()
-    bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
-    docker = bin_dir / "docker"
+    launcher_project, launcher_home, launcher_bin = (
+        tmp_path / name for name in ("launcher-project", "launcher-home", "launcher-bin")
+    )
+    launcher_notes = launcher_project / "notes"
+    launcher_notes.mkdir(parents=True)
+    launcher_home.mkdir()
+    launcher_bin.mkdir()
+    (launcher_notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    docker = launcher_bin / "docker"
     docker.write_text("#!/bin/sh\nexit 1\n")
     docker.chmod(0o755)
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.chdir(launcher_project)
+    monkeypatch.setenv("HOME", str(launcher_home))
+    monkeypatch.setenv("PATH", str(launcher_bin))
     for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
@@ -155,18 +143,19 @@ def test_sync_does_not_fall_back_when_a_node_launcher_is_available(capsys, monke
     err = capsys.readouterr().err
     assert "this sync uses the SQLite store" not in err
     assert "store_not_started" in err
+    assert not pathlib.Path(cli_module._default_store_path("sqlite")).exists()
 
-
-def test_sync_respects_an_explicit_store_and_start_local_choice(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    notes = project / "notes"
-    notes.mkdir(parents=True)
-    home.mkdir()
-    bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
+    explicit_project, explicit_home, explicit_bin = (
+        tmp_path / name for name in ("explicit-project", "explicit-home", "explicit-bin")
+    )
+    explicit_notes = explicit_project / "notes"
+    explicit_notes.mkdir(parents=True)
+    explicit_home.mkdir()
+    explicit_bin.mkdir()
+    (explicit_notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(explicit_project)
+    monkeypatch.setenv("HOME", str(explicit_home))
+    monkeypatch.setenv("PATH", str(explicit_bin))
     for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
@@ -175,6 +164,7 @@ def test_sync_respects_an_explicit_store_and_start_local_choice(capsys, monkeypa
     err = capsys.readouterr().err
     assert "this sync uses the SQLite store" not in err
     assert "start_local is off" in err
+    assert not pathlib.Path(cli_module._default_store_path("sqlite")).exists()
 
 
 def test_insert_facts_then_read(capsys, tmp_path):

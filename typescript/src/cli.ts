@@ -216,7 +216,7 @@ import { parseAuth } from "./stores/bolt.js";
 import { databasePath, KuzuStore } from "./stores/kuzu.js";
 import { LadybugStore } from "./stores/ladybug.js";
 import { canStartNode, LocalHydraDBStore } from "./stores/localHydradb.js";
-import { SQLiteStore } from "./stores/sqlite.js";
+import { canOpenSqlite, SQLiteStore } from "./stores/sqlite.js";
 import { fromTables } from "./tables.js";
 import { EXTRACTION_TIERS, LEVELS, RERANK_TIERS, SEED_TIERS } from "./tiers.js";
 import { didYouMean, parseInterval, parseTime, suggestKey } from "./validate.js";
@@ -1745,16 +1745,6 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings 
       "later commands in this project will reuse this graph",
   );
   return connectSettings(cmd, checkSettings({ ...raw, store: "sqlite" }));
-}
-
-function canOpenSqlite(): boolean {
-  try {
-    const probe = new SQLiteStore(":memory:");
-    void probe.close();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 const ANALYZE_KEYS = [

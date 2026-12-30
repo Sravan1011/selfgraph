@@ -9211,6 +9211,7 @@ CLI_USAGE_ARGV = [
     ["--store", "sqlite", "--uri", ":memory:", "export", "mermaid", "--max-nodes", "0"],
     ["--store", "sqlite", "--uri", ":memory:", "export", "dot", "--query", ""],
     ["--store", "sqlite", "--uri", ":memory:", "view", "--query", ""],
+    ["--store", "sqlite", "--uri", ":memory:", "sync", "/__selfgraph_conformance_missing_sync_dir__"],
 ]
 
 
