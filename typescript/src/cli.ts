@@ -83,6 +83,7 @@ import {
   llmServerPackages,
   MISSING_CODE_GRAMMAR,
   memoryNotes,
+  nodeHoldsData,
   planHooks,
   planInstall,
   SHARED_NAMESPACE,
@@ -180,6 +181,7 @@ import {
   globPattern,
   ignoredSettings,
   kuzuFile,
+  legacyFile,
   maintain,
   misspeltEnv,
   misspeltEnvText,
@@ -213,7 +215,7 @@ import { fromOssie } from "./schemaImport.js";
 import { parseAuth } from "./stores/bolt.js";
 import { databasePath, KuzuStore } from "./stores/kuzu.js";
 import { LadybugStore } from "./stores/ladybug.js";
-import { LocalHydraDBStore } from "./stores/localHydradb.js";
+import { canStartNode, LocalHydraDBStore } from "./stores/localHydradb.js";
 import { SQLiteStore } from "./stores/sqlite.js";
 import { fromTables } from "./tables.js";
 import { EXTRACTION_TIERS, LEVELS, RERANK_TIERS, SEED_TIERS } from "./tiers.js";
@@ -1131,8 +1133,12 @@ function printResult(cmd: { optsWithGlobals(): GlobalOptions }, result: unknown,
  * @param cmd (Command): the command being run.
  * @param call ((graph: SelfGraph) => Promise<unknown>): the graph call whose result is printed.
  */
-async function emit(cmd: { optsWithGlobals(): GlobalOptions }, call: (graph: SelfGraph) => Promise<unknown>) {
-  const graph = SelfGraph.connect(connectSettings(cmd));
+async function emit(
+  cmd: { optsWithGlobals(): GlobalOptions },
+  call: (graph: SelfGraph) => Promise<unknown>,
+  settings = connectSettings(cmd),
+) {
+  const graph = SelfGraph.connect(settings);
   try {
     const started = performance.now();
     await printResult(cmd, await call(graph), started);
@@ -1697,22 +1703,45 @@ async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory:
   } catch {}
   if (!isDirectory) throw new ValidationError(`${pyRepr(directory)} is not a directory`, { field: "directory" });
   checkWatch(o);
+  const settings = syncSettings(cmd);
   if (o.watch === undefined) {
     const globs = (o.glob.length ? o.glob : SYNC_GLOBS).map(globPattern);
-    return emit(cmd, async (g) => {
-      const scan = scanFolder(directory, globs);
-      const result = await syncCliFiles(g, directory, o, scan, new Set(scan.found.keys()));
-      await stillCurrent(g, directory, o, scan);
-      const passed = result.sources.every((source) => source.status !== "failed");
-      return boundedSync(toJsonable(checked(result, passed)) as Record<string, unknown>, o.fullResult === true);
-    });
+    return emit(
+      cmd,
+      async (g) => {
+        const scan = scanFolder(directory, globs);
+        const result = await syncCliFiles(g, directory, o, scan, new Set(scan.found.keys()));
+        await stillCurrent(g, directory, o, scan);
+        const passed = result.sources.every((source) => source.status !== "failed");
+        return boundedSync(toJsonable(checked(result, passed)) as Record<string, unknown>, o.fullResult === true);
+      },
+      settings,
+    );
   }
-  const graph = SelfGraph.connect(connectSettings(cmd));
+  const graph = SelfGraph.connect(settings);
   try {
     for await (const line of watchFolder(graph, directory, o)) await writeOut(`${line}\n`);
   } finally {
     await graph.close();
   }
+}
+
+function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
+  const settings = connectSettings(cmd);
+  if (
+    settings.store !== null ||
+    settings.uri !== null ||
+    settings.start_local !== null ||
+    nodeHoldsData() ||
+    legacyFile(settings) !== null ||
+    canStartNode()
+  )
+    return settings;
+  const path = defaultStorePath("sqlite");
+  process.stderr.write(
+    `note: no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}\n`,
+  );
+  return { ...settings, store: "sqlite" };
 }
 
 const ANALYZE_KEYS = [

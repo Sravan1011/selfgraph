@@ -552,6 +552,12 @@ the name of `DIR` as it is on disk, in its stored letter case, a slash, and its 
 as `notes/meetings/jan.md` for `meetings/jan.md` inside a `DIR` named `notes`. Two folders that each hold a `README.md` keep two sources, and moving
 `DIR` elsewhere keeps its source ids.
 
+With no store or URI set, a first sync uses the SQLite file when this project
+has no graph yet and neither Docker nor `graph-node` with `openssl` is on
+`PATH`. SelfGraph prints the selected file on stderr. Existing project graphs,
+explicit store settings, and `--start-local` choices keep their configured
+behavior.
+
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--glob PATTERN` | `**/*.md` and `**/*.txt` | Files to sync, repeatable. `**/` matches any number of directories, while `*` and `?` stay within one name, so `*.md` matches only the top level. A leading `./` is ignored and a backslash reads as a slash, so `.\notes\*.md` means `notes/*.md`. Matching is case sensitive, so `**/*.md` skips `B.MD`; add `--glob '**/*.MD'` for those. Matching takes time linear in the path length, whatever the glob. |

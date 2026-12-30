@@ -45,6 +45,8 @@ from ._install import (
     HYDRADB_INSTALL_WARNING,
     SHARED_NAMESPACE,
     Change,
+    _can_start_node,
+    _node_holds_data,
     _secret,
     apply_changes,
     apply_hooks,
@@ -3945,6 +3947,20 @@ async def _run_with_diagnostics(args: argparse.Namespace, settings: GraphSetting
     @return (int): the process exit code.
     """
     with _diagnostics(args):
+        if (
+            args.func is _sync
+            and settings.store is None
+            and settings.uri is None
+            and settings.start_local is None
+            and not _node_holds_data()
+            and _legacy_file(settings) is None
+            and not _can_start_node()
+        ):
+            sqlite_path = _default_store_path("sqlite")
+            settings = dataclasses.replace(settings, store="sqlite")
+            write_note(
+                f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at {sqlite_path!r}"
+            )
         if (
             args.command in (*_UNCHECKED, "version", "completion", "check-citations")
             or args.func in (_schema_from_tables, _schema_codegen)
