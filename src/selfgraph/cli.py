@@ -4118,8 +4118,12 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     flags = {key: getattr(args, key, None) for key in SETTING_KEYS}
     settings = settings_from_env(**flags)
     sync_settings_checked = False
+    misspelt = None
     try:
         if args.func is _sync:
+            misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
+            for name, meant in misspelt:
+                print(f"warning: {misspelt_env_text(name, meant)}", file=sys.stderr)
             settings = _checked_sync_settings(settings, args)
             sync_settings_checked = True
         args.settings, args.only_namespace = settings, flags["namespace"] or os.environ.get("SELFGRAPH_NAMESPACE")
@@ -4133,7 +4137,8 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         for key in ignored:
             if getattr(args, key, None) is not None:
                 print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
-        misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
+        if misspelt is None:
+            misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
         settings = dataclasses.replace(settings, **dict.fromkeys(ignored))
         if args.command == "drop-namespace" and misspelt:
             name, meant = misspelt[0]
@@ -4144,7 +4149,7 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             )
         flags_only = [(f"SELFGRAPH_{key.upper()}", f"--{key}") for key in ("host", "port", "transport")]
         flagged = [(name, flag) for name, flag in flags_only if args.command == "mcp" and name in os.environ]
-        for name, meant in () if args.command == "doctor" else [*misspelt, *flagged]:
+        for name, meant in () if args.command == "doctor" or sync_settings_checked else [*misspelt, *flagged]:
             print(f"warning: {misspelt_env_text(name, meant)}", file=sys.stderr)
         if args.command not in _UNCHECKED and not remote and not sync_settings_checked:
             settings = check_settings(settings)
@@ -4236,9 +4241,9 @@ def _checked_sync_settings(settings: GraphSettings, args: argparse.Namespace) ->
         if getattr(args, key, None) is not None:
             print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
     settings = check_settings(dataclasses.replace(settings, **dict.fromkeys(ignored)))
-    _check_watch(args)
     if not Path(args.directory).is_dir():
         raise ValidationError(f"{args.directory!r} is not a directory", field="directory")
+    _check_watch(args)
     if use_sqlite_fallback and not args.quiet:
         sqlite_path = _default_store_path("sqlite")
         write_note(

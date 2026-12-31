@@ -67,10 +67,14 @@ it.skipIf(!hasNativeSqlite)(
     mkdirSync(folder);
     writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");
 
-    const first = runCli(["sync", folder], options);
+    const first = runCli(["--schema", "-", "--auth-env", "not-a-variable", "sync", folder], {
+      ...options,
+      input: '{"entities":[{"name":"Company"}]}',
+    });
     expect(first.code).toBe(0);
     expect(first.err).toContain("this sync uses the SQLite store at");
     expect(first.err).toContain("later commands in this project will reuse this graph");
+    expect(first.err).toContain("--auth-env is ignored by store sqlite");
     expect(first.out).toMatchObject({ sources: [{ status: "added" }] });
     const sqlitePath = /SQLite store at '([^']+)'/.exec(first.err)?.[1];
     expect(sqlitePath).toBeDefined();

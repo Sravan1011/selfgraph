@@ -1728,7 +1728,7 @@ async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory:
 
 function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
   const raw = settingsOf(cmd);
-  if (
+  const useSqliteFallback = !(
     raw.store !== null ||
     raw.uri !== null ||
     raw.start_local !== null ||
@@ -1736,15 +1736,18 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings 
     legacyFile(raw) !== null ||
     canStartNode() ||
     !canOpenSqlite()
-  )
-    return connectSettings(cmd);
-  const path = defaultStorePath("sqlite");
-  note(
-    cmd,
-    `no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}; ` +
-      "later commands in this project will reuse this graph",
   );
-  return connectSettings(cmd, checkSettings({ ...raw, store: "sqlite" }));
+  const effective = useSqliteFallback ? { ...raw, store: "sqlite" } : raw;
+  const settings = checkSettings(connectSettings(cmd, effective));
+  if (useSqliteFallback) {
+    const path = defaultStorePath("sqlite");
+    note(
+      cmd,
+      `no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}; ` +
+        "later commands in this project will reuse this graph",
+    );
+  }
+  return settings;
 }
 
 const ANALYZE_KEYS = [
@@ -2989,7 +2992,8 @@ export function buildParser(): Command<[], GlobalOptions> {
         process.stderr.write(`warning: ${misspeltEnvText(name, meant)}\n`);
       }
       const remote = action.name() === "install" && action.opts().url !== undefined;
-      if (!UNCHECKED.has(action.name()) && !remote) checkedSettings.set(action, checkSettings(settingsOf(action)));
+      if (!UNCHECKED.has(action.name()) && !remote && action.name() !== "sync")
+        checkedSettings.set(action, checkSettings(settingsOf(action)));
       const o: GlobalOptions = action.optsWithGlobals();
       const output = process.env.SELFGRAPH_OUTPUT;
       namingVariable({ output: o.output || output }, () => outputMode(o.output, output, process.stdout.isTTY === true));

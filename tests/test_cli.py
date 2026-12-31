@@ -103,15 +103,31 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert main(["sync", "notes"]) == 2
     assert "is not a directory" in capsys.readouterr().err
     assert not sqlite_path.exists()
+    assert main(["sync", "notes", "--watch-interval", "5"]) == 2
+    err = capsys.readouterr().err
+    assert "is not a directory" in err
+    assert "--watch-interval needs --watch" not in err
+    assert not sqlite_path.exists()
+    monkeypatch.setenv("SELFGRAPH_UR", "bolt://127.0.0.1:29803")
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "bogus")
+    assert main(["sync", "notes"]) == 2
+    err = capsys.readouterr().err
+    assert "SELFGRAPH_UR is not a selfgraph setting and is ignored" in err
+    assert "extraction" in err
+    assert not sqlite_path.exists()
+    monkeypatch.delenv("SELFGRAPH_UR")
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
     notes.mkdir()
     (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.setattr("sys.stdin", io.StringIO('{"entities": [{"name": "Company"}]}'))
 
-    assert main(["sync", "notes"]) == 0
+    assert main(["--schema", "-", "--auth-env", "not-a-variable", "sync", "notes"]) == 0
     captured = capsys.readouterr()
     first = json.loads(captured.out)
     assert first["sources"][0]["status"] == "added"
     assert "this sync uses the SQLite store at" in captured.err
     assert "later commands in this project will reuse this graph" in captured.err
+    assert "--auth-env is ignored by store sqlite" in captured.err
     assert sqlite_path.is_file()
 
     assert main(["sync", "notes"]) == 0
@@ -164,65 +180,6 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert "this sync uses the SQLite store" not in err
     assert "start_local is off" in err
     assert not pathlib.Path(cli_module._default_store_path("sqlite")).exists()
-
-
-def test_sync_invalid_watch_interval_does_not_select_sqlite(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    notes = project / "notes"
-    notes.mkdir(parents=True)
-    home.mkdir()
-    bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
-    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
-    sqlite_path = pathlib.Path(cli_module._default_store_path("sqlite"))
-
-    assert main(["sync", "notes", "--watch-interval", "5"]) == 2
-    captured = capsys.readouterr()
-    assert "--watch-interval needs --watch" in captured.err
-    assert "this sync uses the SQLite store" not in captured.err
-    assert not sqlite_path.exists()
-
-
-def test_sync_with_schema_from_stdin_uses_parsed_settings_once(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    notes = project / "notes"
-    notes.mkdir(parents=True)
-    home.mkdir()
-    bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
-    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
-    monkeypatch.setattr("sys.stdin", io.StringIO('{"entities": [{"name": "Company"}]}'))
-
-    assert main(["--schema", "-", "sync", "notes"]) == 0
-    captured = capsys.readouterr()
-    assert "this sync uses the SQLite store" in captured.err
-    assert json.loads(captured.out)["sources"][0]["status"] == "added"
-
-
-def test_explicit_sqlite_sync_ignores_invalid_auth_env(capsys, monkeypatch, tmp_path):
-    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
-    notes = project / "notes"
-    notes.mkdir(parents=True)
-    home.mkdir()
-    bin_dir.mkdir()
-    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
-    monkeypatch.chdir(project)
-    monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("PATH", str(bin_dir))
-    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
-
-    assert main(["--store", "sqlite", "--auth-env", "not-a-variable", "sync", "notes"]) == 0
-    captured = capsys.readouterr()
-    assert "--auth-env is ignored by store sqlite" in captured.err
-    assert json.loads(captured.out)["sources"][0]["status"] == "added"
 
 
 def test_insert_facts_then_read(capsys, tmp_path):
