@@ -63,6 +63,11 @@ it.skipIf(!hasNativeSqlite)(
     expect(missing.err).toContain("is not a directory");
     const stores = join(home, ".selfgraph", "projects");
     expect(existsSync(stores) ? readdirSync(stores) : []).toEqual([]);
+    const twoErrors = runCli(["--schema", "missing.json", "sync", folder], options);
+    expect(twoErrors.code).toBe(2);
+    expect(twoErrors.err).toContain("missing.json");
+    expect(twoErrors.err).not.toContain("is not a directory");
+    expect(existsSync(stores) ? readdirSync(stores) : []).toEqual([]);
 
     mkdirSync(folder);
     writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");

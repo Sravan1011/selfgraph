@@ -103,6 +103,11 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert main(["sync", "notes"]) == 2
     assert "is not a directory" in capsys.readouterr().err
     assert not sqlite_path.exists()
+    assert main(["--schema", "missing.json", "sync", "nope"]) == 2
+    err = capsys.readouterr().err
+    assert "missing.json" in err
+    assert "is not a directory" not in err
+    assert not sqlite_path.exists()
     assert main(["sync", "notes", "--watch-interval", "5"]) == 2
     err = capsys.readouterr().err
     assert "is not a directory" in err

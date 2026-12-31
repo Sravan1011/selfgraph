@@ -1697,13 +1697,21 @@ export async function* watchFolder(graph: SelfGraph, folder: string, o: SyncFlag
  * @param o (SyncFlags): the sync command's flags.
  */
 async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory: string, o: SyncFlags): Promise<void> {
+  const { settings, useSqliteFallback } = syncSettings(cmd);
   let isDirectory = false;
   try {
     isDirectory = statSync(directory).isDirectory();
   } catch {}
   if (!isDirectory) throw new ValidationError(`${pyRepr(directory)} is not a directory`, { field: "directory" });
   checkWatch(o);
-  const settings = syncSettings(cmd);
+  if (useSqliteFallback) {
+    const path = defaultStorePath("sqlite");
+    note(
+      cmd,
+      `no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}; ` +
+        "later commands in this project will reuse this graph",
+    );
+  }
   if (o.watch === undefined) {
     const globs = (o.glob.length ? o.glob : SYNC_GLOBS).map(globPattern);
     return emit(
@@ -1726,7 +1734,10 @@ async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory:
   }
 }
 
-function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings {
+function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): {
+  settings: GraphSettings;
+  useSqliteFallback: boolean;
+} {
   const raw = settingsOf(cmd);
   const useSqliteFallback = !(
     raw.store !== null ||
@@ -1739,15 +1750,7 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): GraphSettings 
   );
   const effective = useSqliteFallback ? { ...raw, store: "sqlite" } : raw;
   const settings = checkSettings(connectSettings(cmd, effective));
-  if (useSqliteFallback) {
-    const path = defaultStorePath("sqlite");
-    note(
-      cmd,
-      `no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at ${pyRepr(path)}; ` +
-        "later commands in this project will reuse this graph",
-    );
-  }
-  return settings;
+  return { settings, useSqliteFallback };
 }
 
 const ANALYZE_KEYS = [
