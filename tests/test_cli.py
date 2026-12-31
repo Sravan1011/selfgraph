@@ -188,6 +188,43 @@ def test_sync_invalid_watch_interval_does_not_select_sqlite(capsys, monkeypatch,
     assert not sqlite_path.exists()
 
 
+def test_sync_with_schema_from_stdin_uses_parsed_settings_once(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+    monkeypatch.setattr("sys.stdin", io.StringIO('{"entities": [{"name": "Company"}]}'))
+
+    assert main(["--schema", "-", "sync", "notes"]) == 0
+    captured = capsys.readouterr()
+    assert "this sync uses the SQLite store" in captured.err
+    assert json.loads(captured.out)["sources"][0]["status"] == "added"
+
+
+def test_explicit_sqlite_sync_ignores_invalid_auth_env(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+
+    assert main(["--store", "sqlite", "--auth-env", "not-a-variable", "sync", "notes"]) == 0
+    captured = capsys.readouterr()
+    assert "--auth-env is ignored by store sqlite" in captured.err
+    assert json.loads(captured.out)["sources"][0]["status"] == "added"
+
+
 def test_insert_facts_then_read(capsys, tmp_path):
     g = new_graph()
     path = json_file(
