@@ -4117,36 +4117,39 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     args.color = color_on(args.color, os.environ, sys.stdout.isatty())
     flags = {key: getattr(args, key, None) for key in SETTING_KEYS}
     settings = settings_from_env(**flags)
-    if args.func is _sync and not Path(args.directory).is_dir():
-        exc = ValidationError(f"{args.directory!r} is not a directory", field="directory")
-        print(error_text(exc, _command_path(parser, args), colored), file=sys.stderr)
-        return 2 if _is_usage_error(exc) else 1
-    if (
-        args.func is _sync
-        and settings.store is None
-        and settings.uri is None
-        and settings.start_local is None
-        and not _node_holds_data()
-        and _legacy_file(settings) is None
-        and not _can_start_node()
-    ):
-        sqlite_path = _default_store_path("sqlite")
-        settings = dataclasses.replace(settings, store="sqlite")
-        if not args.quiet:
-            write_note(
-                f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at {sqlite_path!r}; "
-                "later commands in this project will reuse this graph"
-            )
-    args.settings, args.only_namespace = settings, flags["namespace"] or os.environ.get("SELFGRAPH_NAMESPACE")
-    args.store = resolved_kind(settings)
-    remote = args.command == "install" and args.url is not None
-    ignored = ignored_settings(settings) if args.command not in ("version", "migrate") and not remote else []
-    for key in ignored:
-        if getattr(args, key, None) is not None:
-            print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
-    misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
-    settings = dataclasses.replace(settings, **dict.fromkeys(ignored))
     try:
+        if args.func is _sync and args.command not in _UNCHECKED:
+            check_settings(settings)
+        if args.func is _sync:
+            _check_watch(args)
+            if not Path(args.directory).is_dir():
+                raise ValidationError(f"{args.directory!r} is not a directory", field="directory")
+        if (
+            args.func is _sync
+            and settings.store is None
+            and settings.uri is None
+            and settings.start_local is None
+            and not _node_holds_data()
+            and _legacy_file(settings) is None
+            and not _can_start_node()
+        ):
+            sqlite_path = _default_store_path("sqlite")
+            settings = dataclasses.replace(settings, store="sqlite")
+            if not args.quiet:
+                write_note(
+                    f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at "
+                    f"{sqlite_path!r}; "
+                    "later commands in this project will reuse this graph"
+                )
+        args.settings, args.only_namespace = settings, flags["namespace"] or os.environ.get("SELFGRAPH_NAMESPACE")
+        args.store = resolved_kind(settings)
+        remote = args.command == "install" and args.url is not None
+        ignored = ignored_settings(settings) if args.command not in ("version", "migrate") and not remote else []
+        for key in ignored:
+            if getattr(args, key, None) is not None:
+                print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
+        misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
+        settings = dataclasses.replace(settings, **dict.fromkeys(ignored))
         if args.command == "drop-namespace" and misspelt:
             name, meant = misspelt[0]
             raise ValidationError(

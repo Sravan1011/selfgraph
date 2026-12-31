@@ -144,7 +144,6 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert "this sync uses the SQLite store" not in err
     assert "store_not_started" in err
     assert not pathlib.Path(cli_module._default_store_path("sqlite")).exists()
-
     explicit_project, explicit_home, explicit_bin = (
         tmp_path / name for name in ("explicit-project", "explicit-home", "explicit-bin")
     )
@@ -165,6 +164,28 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert "this sync uses the SQLite store" not in err
     assert "start_local is off" in err
     assert not pathlib.Path(cli_module._default_store_path("sqlite")).exists()
+
+
+def test_sync_invalid_watch_interval_does_not_select_sqlite(capsys, monkeypatch, tmp_path):
+    project, home, bin_dir = (tmp_path / name for name in ("project", "home", "bin"))
+    notes = project / "notes"
+    notes.mkdir(parents=True)
+    home.mkdir()
+    bin_dir.mkdir()
+    (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bin_dir))
+    for name in ("SELFGRAPH_STORE", "SELFGRAPH_URI", "SELFGRAPH_START_LOCAL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+    sqlite_path = pathlib.Path(cli_module._default_store_path("sqlite"))
+
+    assert main(["sync", "notes", "--watch-interval", "5"]) == 2
+    captured = capsys.readouterr()
+    assert "--watch-interval needs --watch" in captured.err
+    assert "this sync uses the SQLite store" not in captured.err
+    assert not sqlite_path.exists()
 
 
 def test_insert_facts_then_read(capsys, tmp_path):
