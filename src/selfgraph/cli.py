@@ -84,7 +84,7 @@ from .errors import (
     split_scheme,
     surface_hint,
 )
-from .extraction.chunking import CHUNKINGS
+from .extraction.chunking import CHUNKINGS, chunk_sizes
 from .ids import _has_surrogate
 from .llm.base import summarize_error
 from .mcp.server import bounded_code_index, bounded_impact, bounded_sync, require_read
@@ -4124,8 +4124,10 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             misspelt = misspelt_env(settings.llm_api_key_env, auth_env=settings.auth_env)
             for name, meant in misspelt:
                 print(f"warning: {misspelt_env_text(name, meant)}", file=sys.stderr)
-            settings = _checked_sync_settings(settings, args)
+            settings, use_sqlite_fallback = _checked_sync_settings(settings, args)
             sync_settings_checked = True
+        else:
+            use_sqlite_fallback = False
         args.settings, args.only_namespace = settings, flags["namespace"] or os.environ.get("SELFGRAPH_NAMESPACE")
         args.store = resolved_kind(settings)
         remote = args.command == "install" and args.url is not None
@@ -4159,6 +4161,16 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             args.json = True
         with naming_variable({"output": args.output or output}):
             args.output = output_mode(args.output, output, sys.stdout.isatty())
+        if args.func is _sync:
+            if not Path(args.directory).is_dir():
+                raise ValidationError(f"{args.directory!r} is not a directory", field="directory")
+            _check_watch(args)
+            if use_sqlite_fallback and not args.quiet:
+                sqlite_path = _default_store_path("sqlite")
+                write_note(
+                    f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at "
+                    f"{sqlite_path!r}; later commands in this project will reuse this graph"
+                )
         if args.command == "mcp":
             from .mcp.server import run_http, run_stdio
 
@@ -4218,13 +4230,14 @@ def _run(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         return 1
 
 
-def _checked_sync_settings(settings: GraphSettings, args: argparse.Namespace) -> GraphSettings:
+def _checked_sync_settings(settings: GraphSettings, args: argparse.Namespace) -> tuple[GraphSettings, bool]:
     """Validate sync arguments once, clearing settings ignored by the effective store first.
 
     @param settings (GraphSettings): the settings before parsing file-backed values.
     @param args (argparse.Namespace): the parsed sync command.
     @return (GraphSettings): validated settings, including parsed stdin-backed values.
     """
+    chunk_sizes(args.chunk_size, args.chunk_overlap)
     use_sqlite_fallback = (
         settings.store is None
         and settings.uri is None
@@ -4241,16 +4254,7 @@ def _checked_sync_settings(settings: GraphSettings, args: argparse.Namespace) ->
         if getattr(args, key, None) is not None:
             print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
     settings = check_settings(dataclasses.replace(settings, **dict.fromkeys(ignored)))
-    if not Path(args.directory).is_dir():
-        raise ValidationError(f"{args.directory!r} is not a directory", field="directory")
-    _check_watch(args)
-    if use_sqlite_fallback and not args.quiet:
-        sqlite_path = _default_store_path("sqlite")
-        write_note(
-            f"no Docker or graph-node with openssl on PATH; this sync uses the SQLite store at {sqlite_path!r}; "
-            "later commands in this project will reuse this graph"
-        )
-    return settings
+    return settings, use_sqlite_fallback
 
 
 def _is_usage_error(exc: BaseException) -> bool:

@@ -30,7 +30,7 @@ import {
   Option as CommanderOption,
   Help,
 } from "commander";
-import { CHUNKINGS, type Chunking, TOKENIZER_MISSING } from "./chunking.js";
+import { CHUNKINGS, type Chunking, chunkSizes, TOKENIZER_MISSING } from "./chunking.js";
 import { checkCitations } from "./citations.js";
 import { buildGraph, SelfGraph } from "./client.js";
 import { gitDiff, staleFiles } from "./code/changes.js";
@@ -835,6 +835,7 @@ const relationTypes = (o: { relationType: string[]; type: string[] }, command: s
 
 const UNCHECKED = new Set(["migrate", "doctor"]);
 const checkedSettings = new WeakMap<object, GraphSettings>();
+const checkedSyncSettings = new WeakMap<object, { settings: GraphSettings; useSqliteFallback: boolean }>();
 
 let lastSettings: GraphSettings | null = null;
 
@@ -1697,6 +1698,7 @@ export async function* watchFolder(graph: SelfGraph, folder: string, o: SyncFlag
  * @param o (SyncFlags): the sync command's flags.
  */
 async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory: string, o: SyncFlags): Promise<void> {
+  chunkSizes(o.chunkSize, o.chunkOverlap);
   const { settings, useSqliteFallback } = syncSettings(cmd);
   let isDirectory = false;
   try {
@@ -1738,7 +1740,11 @@ function syncSettings(cmd: { optsWithGlobals(): GlobalOptions }): {
   settings: GraphSettings;
   useSqliteFallback: boolean;
 } {
+  const checked = checkedSyncSettings.get(cmd);
+  if (checked) return checked;
   const raw = settingsOf(cmd);
+  const o = cmd.optsWithGlobals() as GlobalOptions & SyncFlags;
+  chunkSizes(o.chunkSize, o.chunkOverlap);
   const useSqliteFallback = !(
     raw.store !== null ||
     raw.uri !== null ||
@@ -2995,7 +3001,11 @@ export function buildParser(): Command<[], GlobalOptions> {
         process.stderr.write(`warning: ${misspeltEnvText(name, meant)}\n`);
       }
       const remote = action.name() === "install" && action.opts().url !== undefined;
-      if (!UNCHECKED.has(action.name()) && !remote && action.name() !== "sync")
+      if (action.name() === "sync") {
+        const sync = syncSettings(action);
+        checkedSyncSettings.set(action, sync);
+        checkedSettings.set(action, sync.settings);
+      } else if (!UNCHECKED.has(action.name()) && !remote)
         checkedSettings.set(action, checkSettings(settingsOf(action)));
       const o: GlobalOptions = action.optsWithGlobals();
       const output = process.env.SELFGRAPH_OUTPUT;

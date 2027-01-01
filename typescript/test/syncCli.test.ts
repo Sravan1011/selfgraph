@@ -68,6 +68,16 @@ it.skipIf(!hasNativeSqlite)(
     expect(twoErrors.err).toContain("missing.json");
     expect(twoErrors.err).not.toContain("is not a directory");
     expect(existsSync(stores) ? readdirSync(stores) : []).toEqual([]);
+    for (const [chunkArgs, message] of [
+      [["--chunk-size", "0"], "chunk_size must be at least 1, got 0"],
+      [["--chunk-size", "10", "--chunk-overlap", "50"], "chunk_overlap (50) must be smaller than chunk_size (10)"],
+    ] as const) {
+      const invalidChunks = runCli(["sync", folder, ...chunkArgs], options);
+      expect(invalidChunks.code).toBe(2);
+      expect(invalidChunks.err).toContain(message);
+      expect(invalidChunks.err).not.toContain("this sync uses the SQLite store");
+      expect(existsSync(stores) ? readdirSync(stores) : []).toEqual([]);
+    }
 
     mkdirSync(folder);
     writeFileSync(join(folder, "billing.md"), "The billing service moved to Postgres in May.");

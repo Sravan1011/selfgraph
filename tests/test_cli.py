@@ -108,6 +108,15 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert "missing.json" in err
     assert "is not a directory" not in err
     assert not sqlite_path.exists()
+    for chunk_args, message in (
+        (("--chunk-size", "0"), "chunk_size must be at least 1, got 0"),
+        (("--chunk-size", "10", "--chunk-overlap", "50"), "chunk_overlap (50) must be smaller than chunk_size (10)"),
+    ):
+        assert main(["sync", "notes", *chunk_args]) == 2
+        err = capsys.readouterr().err
+        assert message in err
+        assert "this sync uses the SQLite store" not in err
+        assert not sqlite_path.exists()
     assert main(["sync", "notes", "--watch-interval", "5"]) == 2
     err = capsys.readouterr().err
     assert "is not a directory" in err
