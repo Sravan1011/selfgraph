@@ -131,6 +131,13 @@ def test_first_sync_without_a_launcher_uses_sqlite_and_later_commands_reuse_it(c
     assert not sqlite_path.exists()
     monkeypatch.delenv("SELFGRAPH_UR")
     monkeypatch.setenv("SELFGRAPH_EXTRACTION", "regex")
+    monkeypatch.setenv("SELFGRAPH_LOG_LEVEL", "loud")
+    assert main(["sync", "notes"]) == 2
+    err = capsys.readouterr().err
+    assert "log_level" in err
+    assert "this sync uses the SQLite store" not in err
+    assert not sqlite_path.exists()
+    monkeypatch.delenv("SELFGRAPH_LOG_LEVEL")
     notes.mkdir()
     (notes / "billing.md").write_text("The billing service moved to Postgres in May.")
     monkeypatch.setattr("sys.stdin", io.StringIO('{"entities": [{"name": "Company"}]}'))

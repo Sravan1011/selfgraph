@@ -4254,6 +4254,8 @@ def _checked_sync_settings(settings: GraphSettings, args: argparse.Namespace) ->
         if getattr(args, key, None) is not None:
             print(f"warning: --{key.replace('_', '-')} is ignored by store {args.store}", file=sys.stderr)
     settings = check_settings(dataclasses.replace(settings, **dict.fromkeys(ignored)))
+    with naming_variable({"log_level": os.environ.get("SELFGRAPH_LOG_LEVEL")}):
+        log_level(os.environ.get("SELFGRAPH_LOG_LEVEL"))
     return settings, use_sqlite_fallback
 
 
