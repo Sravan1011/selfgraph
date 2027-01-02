@@ -1824,16 +1824,20 @@ async function syncCommand(cmd: { optsWithGlobals(): GlobalOptions }, directory:
   }
   if (o.watch === undefined) {
     const globs = (o.glob.length ? o.glob : SYNC_GLOBS).map(globPattern);
-    return emit(cmd, async (g) => {
-      const scan = scanFolder(directory, globs);
-      const taken = o.fullResult === true ? null : new BriefResults();
-      const sync = () => syncCliFiles(g, directory, o, scan, new Set(scan.found.keys()));
-      const result = await (taken === null ? sync() : taken.taking(sync));
-      await stillCurrent(g, directory, o, scan);
-      const passed = result.sources.every((source) => source.status !== "failed");
-      const shown = boundedSync(toJsonable(checked(result, passed)) as Record<string, unknown>, taken === null);
-      return taken?.fill(shown) ?? shown;
-    }, settings);
+    return emit(
+      cmd,
+      async (g) => {
+        const scan = scanFolder(directory, globs);
+        const taken = o.fullResult === true ? null : new BriefResults();
+        const sync = () => syncCliFiles(g, directory, o, scan, new Set(scan.found.keys()));
+        const result = await (taken === null ? sync() : taken.taking(sync));
+        await stillCurrent(g, directory, o, scan);
+        const passed = result.sources.every((source) => source.status !== "failed");
+        const shown = boundedSync(toJsonable(checked(result, passed)) as Record<string, unknown>, taken === null);
+        return taken?.fill(shown) ?? shown;
+      },
+      settings,
+    );
   }
   const graph = SelfGraph.connect(settings);
   try {
