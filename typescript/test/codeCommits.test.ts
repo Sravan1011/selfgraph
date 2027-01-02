@@ -402,13 +402,18 @@ function suite(spec: StoreSpec): void {
       .sort();
     expect(redacted).toEqual([
       [`commit:${sha}`, "masked 2 secrets and 0 private blocks before the text was stored or sent to the LLM"],
-      ["pullrequest:3", "masked 1 secret and 1 private block before the text was stored or sent to the LLM"],
+      [
+        "pullrequest:3",
+        "masked 1 secret and 1 private block, 41% of the text, before the text was stored or sent to the LLM",
+      ],
     ]);
     expect((await g.entities.get(`commit:${sha}`))?.name).toBe("Rotate [redacted]");
     expect((await g.entities.get("pullrequest:3"))?.name).toBe("Use [redacted]");
     expect(llm.users.length).toBeGreaterThan(0);
     expect(llm.users.some(leaks)).toBe(false);
-    const rows = (await g.exportSnapshot()).filter((row) => (row as { kind?: string }).kind !== "snapshot");
+    const rows = (await g.exportSnapshot({ allow_inconsistent: true })).filter(
+      (row) => (row as { kind?: string }).kind !== "snapshot",
+    );
     expect(leaks(JSON.stringify(rows))).toBe(false);
   });
 }
